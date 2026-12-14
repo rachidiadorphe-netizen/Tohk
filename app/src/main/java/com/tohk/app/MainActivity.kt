@@ -1,6 +1,12 @@
 package com.tohk.app
 
+import android.content.Context
+import android.media.ToneGenerator
+import android.media.AudioManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Bundle
+import android.os.Vibrator
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -17,172 +23,243 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-// COULEURS TOHK 2027
-val TohkPurple = Color(0xFF7C3AED)
-val TohkBlue = Color(0xFF00C6FF)
-val TohkGreen = Color(0xFF25D366)
-val TohkDark = Color(0xFF0F0F1A)
-val TohkCard = Color(0xFF1A1A2E)
+// ===== COULEURS iOS 26 + TOHK 2027 =====
+val Purple = Color(0xFF7C3AED)
+val Blue = Color(0xFF00C6FF)
+val Green = Color(0xFF25D366)
+val Dark = Color(0xFF0F0F1A)
+val Card = Color(0xFF1C1C2E)
+val LightGray = Color(0xFF8E8E93)
 
 data class Chat(val name: String, val msg: String, val time: String, val init: String, val color: Color, val notif: Int = 0)
+data class CallItem(val name: String, val type: String, val time: String, val init: String, val color: Color)
+
+// ===== SOUNDS - TOHK =====
+fun playMessageSound(context: Context) {
+    try { val tg = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 80); tg.startTone(ToneGenerator.TONE_PROP_BEEP, 180); Thread { Thread.sleep(200); tg.release() }.start() } catch (e: Exception) {}
+}
+fun playCallSound(context: Context) {
+    try { val tg = ToneGenerator(AudioManager.STREAM_RING, 90); tg.startTone(ToneGenerator.TONE_SUP_RINGTONE, 1000); Thread { Thread.sleep(1100); tg.release() }.start() } catch (e: Exception) {}
+}
+fun playNotifSound(context: Context) {
+    try { val tg = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 100); tg.startTone(ToneGenerator.TONE_PROP_BEEP2, 250); Thread { Thread.sleep(300); tg.release() }.start(); val v = context.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator; v.vibrate(120) } catch (e: Exception) {}
+}
+fun isInternet(context: Context): Boolean {
+    val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+    val n = cm.activeNetwork ?: return false
+    val cap = cm.getNetworkCapabilities(n) ?: return false
+    return cap.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { TohkApp() }
+        setContent { TohkFullApp() }
     }
 }
 
 @Composable
-fun TohkApp() {
-    var tab by remember { mutableStateOf(0) } // 0=Discussions,1=Mises,2=Comm,3=Appels,4=Vous,5=Decouvrir
+fun TohkFullApp() {
+    val ctx = LocalContext.current
+    var tab by remember { mutableStateOf(0) } // 0 Chats, 1 Status, 2 Calls, 3 Comm, 4 Vous
     var selectedChat by remember { mutableStateOf<Chat?>(null) }
-    var groupMode by remember { mutableStateOf(false) }
+    var inVideoCall by remember { mutableStateOf(false) }
+    var inVoiceCall by remember { mutableStateOf(false) }
+    var showByNumber by remember { mutableStateOf(false) }
+    var msgText by remember { mutableStateOf("") }
+    var search by remember { mutableStateOf("") }
+    var online = isInternet(ctx)
 
-    val chats = listOf(
-        Chat("Ai Tony", "Wiriwe", "10:10", "AT", TohkBlue, 1),
+    val chats = remember { mutableStateListOf(
+        Chat("Ai Tony", "Bonjour! Je suis Ai Tony ✨", "10:10", "AT", Blue, 1),
         Chat("Maman", "Oui, mon enfant. Que Dieu te bénisse", "10:16", "MA", Color(0xFFFF8C00)),
-        Chat("Boutique Alexis", "Appel vocal manqué - Appuyez pour...", "07:02", "BA", Color(0xFF008080), 1),
-        Chat("Rebe", "Salut! Tu vas bien?", "11:20", "R", TohkGreen),
-        Chat("Famille", "On se voit dimanche", "Hier", "F", TohkPurple),
-        Chat("Groupe Tohk", "Bienvenue sur Tohk!", "Hier", "G", TohkGreen)
+        Chat("Boutique Alexis", "Appel vocal manqué", "07:02", "BA", Color(0xFF008080), 1),
+        Chat("Rebe", "Salut! Tu vas bien?", "11:20", "R", Green),
+        Chat("Famille", "On se voit dimanche ❤️", "Hier", "F", Purple),
+        Chat("Groupe Tohk", "Bienvenue sur Tohk! 🎉", "Hier", "G", Green)
+    )}
+    val calls = listOf(
+        CallItem("Maman", "Vidéo • Entrant", "10:16", "MA", Color(0xFFFF8C00)),
+        CallItem("Rebe", "Vocal • Sortant", "Hier", "R", Green),
+        CallItem("Ai Tony", "Vidéo • Manqué", "Hier", "AT", Blue)
     )
 
     MaterialTheme {
-        Box(modifier = Modifier.fillMaxSize().background(TohkDark)) {
-            if (selectedChat == null) {
-                Column(modifier = Modifier.fillMaxSize().padding(12.dp)) {
-                    // HEADER TOHK 2027
-                    Row(
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
-                            .background(TohkCard).padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(modifier = Modifier.size(52.dp).clip(RoundedCornerShape(16.dp))
-                            .background(Brush.linearGradient(listOf(TohkPurple, TohkBlue))),
-                            contentAlignment = Alignment.Center) {
-                            Text("⚡", fontSize = 26.sp, color = Color.White)
+        Box(Modifier.fillMaxSize().background(Dark)) {
+            // ===== VIDEO CALL SCREEN =====
+            if (inVideoCall) {
+                Column(Modifier.fillMaxSize().background(Color.Black).padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Spacer(Modifier.height(40.dp))
+                    Text("📹 APPEL VIDÉO - ${selectedChat?.name ?: "Ai Tony"}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    Spacer(Modifier.height(20.dp))
+                    Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(24.dp)).background(Brush.verticalGradient(listOf(Purple, Blue))), contentAlignment = Alignment.Center) {
+                        Text("🎥\nVidéo en cours...\nTohk Vision iOS 26", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Spacer(Modifier.height(20.dp))
+                    Row(horizontalArrangement = Arrangement.SpaceEvenly, modifier = Modifier.fillMaxWidth()) {
+                        Button(onClick = {}, colors = ButtonDefaults.buttonColors(containerColor = Color.DarkGray), shape = CircleShape, modifier = Modifier.size(64.dp)) { Text("🎤", fontSize = 24.sp) }
+                        Button(onClick = { inVideoCall = false; playCallSound(ctx) }, colors = ButtonDefaults.buttonColors(containerColor = Color.Red), shape = CircleShape, modifier = Modifier.size(72.dp)) { Text("📞", fontSize = 28.sp) }
+                        Button(onClick = {}, colors = ButtonDefaults.buttonColors(containerColor = Color.DarkGray), shape = CircleShape, modifier = Modifier.size(64.dp)) { Text("🔄", fontSize = 24.sp) }
+                    }
+                }
+                return@Box
+            }
+
+            // ===== CHAT OUVERT =====
+            if (selectedChat != null) {
+                Column(Modifier.fillMaxSize().background(Dark).padding(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("←", color = Color.White, fontSize = 26.sp, modifier = Modifier.clickable { selectedChat = null }.padding(8.dp))
+                        Box(Modifier.size(48.dp).clip(CircleShape).background(selectedChat!!.color), contentAlignment = Alignment.Center) { Text(selectedChat!!.init, color = Color.White, fontWeight = FontWeight.Bold) }
+                        Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                            Text(selectedChat!!.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 19.sp)
+                            Text(if (online) "🟢 En ligne • Internet" else "Hors ligne", color = Green, fontSize = 12.sp)
                         }
-                        Column(modifier = Modifier.weight(1f).padding(start = 10.dp)) {
-                            Text("Tohk", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Black)
-                            Text("2027", color = Color.White, fontSize = 12.sp, modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(TohkBlue).padding(horizontal = 8.dp, vertical = 2.dp))
-                            Text("Discute...", color = Color.Gray, fontSize = 12.sp)
-                        }
-                        Text("🌐", fontSize = 22.sp, modifier = Modifier.padding(6.dp))
-                        Text("☁️", fontSize = 22.sp, modifier = Modifier.padding(6.dp))
-                        Text("⚙️", fontSize = 22.sp, modifier = Modifier.padding(6.dp))
-                        Box(modifier = Modifier.size(44.dp).clip(CircleShape).background(Brush.linearGradient(listOf(TohkPurple, TohkBlue))), contentAlignment = Alignment.Center) {
-                            Text("NJ", color = Color.White, fontWeight = FontWeight.Bold)
+                        Text("📹", fontSize = 24.sp, modifier = Modifier.clickable { inVideoCall = true; playCallSound(ctx) }.padding(6.dp))
+                        Text("📞", fontSize = 24.sp, modifier = Modifier.clickable { inVoiceCall = true; playCallSound(ctx) }.padding(6.dp))
+                    }
+                    if (inVoiceCall) {
+                        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Card).padding(12.dp)) {
+                            Text("📞 Appel vocal en cours... Tap pour raccrocher", color = Color.White, modifier = Modifier.clickable { inVoiceCall = false })
                         }
                     }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Text("🟢 Connecté • Internet Excellent", color = TohkGreen, fontSize = 13.sp,
-                        modifier = Modifier.clip(RoundedCornerShape(20.dp)).background(Color(0xFF1E3A2E)).padding(horizontal = 12.dp, vertical = 6.dp))
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    // ONGLETS DISCUSSIONS / GROUPES
-                    Row {
-                        Button(onClick = { groupMode = false }, colors = ButtonDefaults.buttonColors(containerColor = if(!groupMode) TohkBlue else Color.DarkGray), shape = RoundedCornerShape(20.dp)) { Text("Discussions") }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Button(onClick = { groupMode = true }, colors = ButtonDefaults.buttonColors(containerColor = if(groupMode) TohkBlue else Color.DarkGray), shape = RoundedCornerShape(20.dp)) { Text("Groupes") }
+                    Spacer(Modifier.height(14.dp))
+                    Box(Modifier.clip(RoundedCornerShape(16.dp)).background(Card).padding(12.dp)) { Text(selectedChat!!.msg, color = Color.White, fontSize = 16.sp) }
+                    Spacer(Modifier.weight(1f))
+                    Text("🎤 Voice Note  •  📷 Photo  •  😀 Emoji  •  GIF  •  📎 Fichier", color = LightGray, fontSize = 12.sp)
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextField(value = msgText, onValueChange = { msgText = it }, placeholder = { Text("Message...", color = Color.Gray) }, modifier = Modifier.weight(1f).clip(RoundedCornerShape(24.dp)), colors = TextFieldDefaults.colors(unfocusedContainerColor = Card, focusedContainerColor = Card, unfocusedTextColor = Color.White))
+                        Spacer(Modifier.width(8.dp))
+                        Button(onClick = { if (msgText.isNotEmpty()) { playMessageSound(ctx); msgText = "" } }, colors = ButtonDefaults.buttonColors(containerColor = Green), shape = CircleShape) { Text("➤", fontSize = 20.sp, color = Color.White) }
                     }
+                }
+                return@Box
+            }
 
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    // DISCUTER PAR NUMERO
-                    Button(onClick = {}, colors = ButtonDefaults.buttonColors(containerColor = TohkGreen), modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(26.dp)) {
-                        Text("📞  Discuter par numéro", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            // ===== ECRAN PRINCIPAL =====
+            Column(Modifier.fillMaxSize().padding(12.dp)) {
+                // HEADER + LOGO TOHK NZIZA
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Card).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(56.dp).clip(RoundedCornerShape(18.dp)).background(Brush.linearGradient(listOf(Purple, Blue, Green))), contentAlignment = Alignment.Center) {
+                        Text("T", color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Black)
                     }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    // RECHERCHE
-                    TextField(value = "", onValueChange = {}, placeholder = { Text("🔍 Rechercher", color = Color.Gray) },
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)),
-                        colors = TextFieldDefaults.colors(unfocusedContainerColor = TohkCard, focusedContainerColor = TohkCard, unfocusedTextColor = Color.White))
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    // AI TONY BANNER
-                    Box(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
-                        .background(Brush.horizontalGradient(listOf(TohkPurple, TohkBlue)))
-                        .clickable { selectedChat = chats[0] }.padding(14.dp)) {
+                    Column(Modifier.weight(1f).padding(start = 10.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(modifier = Modifier.size(52.dp).clip(CircleShape).background(Color(0xFF5B21B6)), contentAlignment = Alignment.Center) { Text("AT", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp) }
-                            Column(modifier = Modifier.weight(1f).padding(start = 10.dp)) {
+                            Text("Tohk", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Black)
+                            Spacer(Modifier.width(6.dp))
+                            Text("2027", color = Color.White, fontSize = 11.sp, modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Blue).padding(horizontal = 8.dp, vertical = 3.dp))
+                        }
+                        Text("iOS 26 • Vision 2027", color = Color.Gray, fontSize = 12.sp)
+                    }
+                    Text("🌐", fontSize = 20.sp, modifier = Modifier.padding(4.dp))
+                    Text("☁️ 5GB", fontSize = 12.sp, color = Color.White, modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(Color.DarkGray).padding(6.dp))
+                    Text("⚙️", fontSize = 20.sp, modifier = Modifier.padding(4.dp))
+                    Box(Modifier.size(44.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Purple, Blue))), contentAlignment = Alignment.Center) { Text("NJ", color = Color.White, fontWeight = FontWeight.Bold) }
+                }
+                Spacer(Modifier.height(10.dp))
+                Text(if (online) "🟢 Connecté • Internet Excellent" else "🔴 Hors ligne - Vérifiez Internet", color = if (online) Green else Color.Red, fontSize = 13.sp, modifier = Modifier.clip(RoundedCornerShape(20.dp)).background(Color(0xFF1E3A2E)).padding(horizontal = 12.dp, vertical = 6.dp))
+                Spacer(Modifier.height(12.dp))
+
+                if (tab == 0) {
+                    Row {
+                        Button(onClick = {}, colors = ButtonDefaults.buttonColors(containerColor = Blue), shape = RoundedCornerShape(20.dp)) { Text("Discussions") }
+                        Spacer(Modifier.width(8.dp))
+                        Button(onClick = {}, colors = ButtonDefaults.buttonColors(containerColor = Color.DarkGray), shape = RoundedCornerShape(20.dp)) { Text("Groupes") }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Button(onClick = { showByNumber = true; playNotifSound(ctx) }, colors = ButtonDefaults.buttonColors(containerColor = Green), modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(26.dp)) { Text("📞  Discuter par numéro", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold) }
+                    if (showByNumber) {
+                        Spacer(Modifier.height(8.dp))
+                        Column(Modifier.clip(RoundedCornerShape(16.dp)).background(Card).padding(12.dp)) {
+                            Text("Entrez le numéro sans l'enregistrer:", color = Color.White, fontWeight = FontWeight.Bold)
+                            TextField(value = "", onValueChange = {}, placeholder = { Text("+243 ...", color = Color.Gray) }, modifier = Modifier.fillMaxWidth(), colors = TextFieldDefaults.colors(unfocusedContainerColor = Color.DarkGray, focusedContainerColor = Color.DarkGray, unfocusedTextColor = Color.White))
+                            Spacer(Modifier.height(8.dp))
+                            Button(onClick = { showByNumber = false; playMessageSound(ctx) }, colors = ButtonDefaults.buttonColors(containerColor = Green)) { Text("Commencer le chat") }
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    TextField(value = search, onValueChange = { search = it }, placeholder = { Text("🔍 Rechercher", color = Color.Gray) }, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)), colors = TextFieldDefaults.colors(unfocusedContainerColor = Card, focusedContainerColor = Card, unfocusedTextColor = Color.White))
+                    Spacer(Modifier.height(12.dp))
+                    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Brush.horizontalGradient(listOf(Purple, Blue))).clickable { selectedChat = chats[0]; playNotifSound(ctx) }.padding(14.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(52.dp).clip(CircleShape).background(Color(0xFF5B21B6)), contentAlignment = Alignment.Center) { Text("AT", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp) }
+                            Column(Modifier.weight(1f).padding(start = 10.dp)) {
                                 Text("Discuter avec Ai Tony ✨", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                                Text("En ligne - Répond instantanément", color = Color.White, fontSize = 13.sp)
+                                Text("En ligne - Parle + Répond instantanément", color = Color.White, fontSize = 13.sp)
                             }
                             Text("IA", color = Color.White, modifier = Modifier.clip(CircleShape).background(Color.Black).padding(8.dp))
                         }
                     }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    // LISTE CHATS
-                    LazyColumn(modifier = Modifier.weight(1f)) {
-                        items(chats.filter { if(groupMode) it.name.contains("Groupe") || it.name.contains("Famille") else true }) { c ->
-                            Row(modifier = Modifier.fillMaxWidth().clickable { selectedChat = c }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Box(modifier = Modifier.size(56.dp).clip(CircleShape).background(c.color), contentAlignment = Alignment.Center) {
-                                    Text(c.init, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
-                                }
-                                Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
+                    Spacer(Modifier.height(10.dp))
+                    LazyColumn(Modifier.weight(1f)) {
+                        items(chats) { c ->
+                            Row(Modifier.fillMaxWidth().clickable { selectedChat = c; playNotifSound(ctx) }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.size(56.dp).clip(CircleShape).background(c.color), contentAlignment = Alignment.Center) { Text(c.init, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp) }
+                                Column(Modifier.weight(1f).padding(start = 12.dp)) {
                                     Text(c.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
                                     Text(c.msg, color = Color.Gray, fontSize = 14.sp, maxLines = 1)
                                 }
                                 Column(horizontalAlignment = Alignment.End) {
                                     Text(c.time, color = Color.Gray, fontSize = 12.sp)
-                                    if (c.notif > 0) {
-                                        Box(modifier = Modifier.size(24.dp).clip(CircleShape).background(TohkBlue), contentAlignment = Alignment.Center) { Text("1", color = Color.White, fontSize = 12.sp) }
-                                    }
+                                    if (c.notif > 0) Box(Modifier.size(24.dp).clip(CircleShape).background(Blue), contentAlignment = Alignment.Center) { Text("1", color = Color.White, fontSize = 12.sp) }
                                 }
                             }
                             Divider(color = Color(0xFF2A2A3A), thickness = 0.5.dp)
                         }
                     }
-
-                    // BOTTOM NAV - SYSTEMS YOSE
-                    Row(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Color(0xFF1E1E2E)).padding(8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                        BottomItem("💬\nDiscus...", tab == 0) { tab = 0 }
-                        BottomItem("🕐\nMises à...", tab == 1) { tab = 1 }
-                        BottomItem("👥\nComm...", tab == 2) { tab = 2 }
-                        BottomItem("📞\nAppels", tab == 3) { tab = 3 }
-                        BottomItem("✅\nVous", tab == 4) { tab = 4 }
-                        BottomItem("🧭\nDécou...", tab == 5) { tab = 5 }
-                    }
-
-                    if (tab == 1) Text("Mises à jour / Status - Bientôt", color = Color.White)
-                    if (tab == 2) Text("Communautés - Groupes Tohk", color = Color.White)
-                    if (tab == 3) Text("Appels - Vocal / Vidéo - Clavier / Favoris", color = Color.White)
-                    if (tab == 4) Text("Vous - Profil / Paramètres / iCloud 5GB / Sons", color = Color.White)
-                    if (tab == 5) Text("Découvrir - YouTube / Nouveautés", color = Color.White)
                 }
-            } else {
-                // ECRAN CHAT OUVERT
-                Column(modifier = Modifier.fillMaxSize().background(TohkDark).padding(12.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("←", color = Color.White, fontSize = 24.sp, modifier = Modifier.clickable { selectedChat = null }.padding(8.dp))
-                        Text(selectedChat!!.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
-                        Spacer(modifier = Modifier.weight(1f))
-                        Text("📹  📞", color = Color.White, fontSize = 20.sp)
+
+                if (tab == 1) {
+                    Text("🟢 Mises à jour / Status", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(10.dp))
+                    Text("Mon Status - Ajouter photo / vidéo", color = Color.White, modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(Card).padding(14.dp))
+                    Spacer(Modifier.height(10.dp))
+                    Text("Maman - Il y a 2h • Maman - Il y a 5h • Rebe - Hier", color = Color.Gray)
+                }
+                if (tab == 2) {
+                    Text("📞 Appels - Vocal & Vidéo", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(10.dp))
+                    Button(onClick = { inVideoCall = true; playCallSound(ctx) }, colors = ButtonDefaults.buttonColors(containerColor = Green), modifier = Modifier.fillMaxWidth()) { Text("📹 Nouvel appel vidéo") }
+                    Spacer(Modifier.height(8.dp))
+                    Button(onClick = {}, colors = ButtonDefaults.buttonColors(containerColor = Color.DarkGray), modifier = Modifier.fillMaxWidth()) { Text("⌨️ Clavier / Keypad - Composez un numéro") }
+                    Spacer(Modifier.height(8.dp))
+                    Button(onClick = {}, colors = ButtonDefaults.buttonColors(containerColor = Color.DarkGray), modifier = Modifier.fillMaxWidth()) { Text("⭐ Favoris") }
+                    Spacer(Modifier.height(12.dp))
+                    LazyColumn { items(calls) { call ->
+                        Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(52.dp).clip(CircleShape).background(call.color), contentAlignment = Alignment.Center) { Text(call.init, color = Color.White, fontWeight = FontWeight.Bold) }
+                            Column(Modifier.weight(1f).padding(start = 10.dp)) { Text(call.name, color = Color.White, fontWeight = FontWeight.Bold); Text(call.type, color = Color.Gray, fontSize = 13.sp) }
+                            Text("📞", fontSize = 22.sp, modifier = Modifier.clickable { playCallSound(ctx) })
+                            Text("📹", fontSize = 22.sp, modifier = Modifier.clickable { inVideoCall = true; playCallSound(ctx) }.padding(start = 8.dp))
+                        }
+                    }}
+                }
+                if (tab == 3) {
+                    Text("👥 Communautés", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(10.dp))
+                    Text("Groupe Tohk - 128 membres\nFamille - 12 membres\n+ Créer une communauté", color = Color.White, modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(Card).padding(14.dp))
+                }
+                if (tab == 4) {
+                    Text("✅ Vous - Profil & Paramètres", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(10.dp))
+                    Column(Modifier.clip(RoundedCornerShape(16.dp)).background(Card).padding(14.dp)) {
+                        Text("👤 Mon Profil - NJ\n📱 Mon numéro +243 ...\n🔒 Confidentialité - Qui voit mon statut?\n☁️ iCloud - 5GB - Sauvegarde\n🔔 Sons - Message / Appel / Notification: ON\n🌐 Langue - Français / Toutes langues\n🎥 YouTube dans Tohk\n🤖 Ai Tony - Voix", color = Color.White, fontSize = 15.sp)
                     }
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Box(modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(TohkCard).padding(12.dp)) {
-                        Text(selectedChat!!.msg, color = Color.White, fontSize = 16.sp)
-                    }
-                    Spacer(modifier = Modifier.weight(1f))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextField(value = "", onValueChange = {}, placeholder = { Text("Message...", color = Color.Gray) }, modifier = Modifier.weight(1f).clip(RoundedCornerShape(24.dp)), colors = TextFieldDefaults.colors(unfocusedContainerColor = TohkCard, focusedContainerColor = TohkCard))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Button(onClick = {}, colors = ButtonDefaults.buttonColors(containerColor = TohkGreen), shape = CircleShape) { Text("➤", color = Color.White, fontSize = 20.sp) }
-                    }
-                    Text("🎤 Voice Note  •  📷 Photo  •  😀 Emoji  •  GIF  •  Ai Tony parle", color = Color.Gray, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+                }
+
+                // BOTTOM NAV - SYSTEMS ZOSE
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Color(0xFF1E1E2E)).padding(6.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    NavItem("💬\nChats", tab == 0) { tab = 0; playNotifSound(ctx) }
+                    NavItem("🟢\nStatus", tab == 1) { tab = 1 }
+                    NavItem("📞\nAppels", tab == 2) { tab = 2; playCallSound(ctx) }
+                    NavItem("👥\nComm.", tab == 3) { tab = 3 }
+                    NavItem("✅\nVous", tab == 4) { tab = 4 }
                 }
             }
         }
@@ -190,10 +267,4 @@ fun TohkApp() {
 }
 
 @Composable
-fun BottomItem(label: String, active: Boolean, onClick: () -> Unit) {
-    Column(modifier = Modifier.clickable { onClick() }.clip(RoundedCornerShape(12.dp))
-        .background(if(active) Brush.horizontalGradient(listOf(TohkPurple, TohkBlue)) else Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))).padding(8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(label, color = Color.White, fontSize = 11.sp, fontWeight = if(active) FontWeight.Bold else FontWeight.Normal)
-    }
-}
+fun NavItem(la
